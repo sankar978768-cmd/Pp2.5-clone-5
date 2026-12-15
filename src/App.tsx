@@ -523,7 +523,7 @@ export default function App() {
       />
 
       {/* Main View Area with Dedicated Independent Screen Components */}
-      <main className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-5 lg:px-6 pt-16 pb-16">
+      <main className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-5 lg:px-6 pt-[calc(var(--fixed-header-height,72px)+6px)] pb-16">
         {/* Screen 1: 10 Jamas Screen */}
         {activeTab === 'jamas' && (
           <JamasScreen
@@ -550,6 +550,16 @@ export default function App() {
             dayMeta={dayMeta}
             onSelectBird={(id) => setSelectedBird(id)}
             onOpenMasterComparison={() => openAnalyticsTab('master')}
+            locationLat={locationLat}
+            locationLng={locationLng}
+            locationTimezoneOffset={locationTimezoneOffset}
+            tzAbbreviation={tzAbbreviation}
+            sunriseTime={sunriseTime}
+            sunsetTime={sunsetTime}
+            nextSunriseTime={nextSunriseTime}
+            displaySunrise={displaySunrise}
+            displaySunset={displaySunset}
+            displayNextSunrise={displayNextSunrise}
           />
         )}
 
@@ -609,9 +619,9 @@ export default function App() {
             locationName={locationName}
             locationTimezoneOffset={locationTimezoneOffset}
             timeDisplayMode={timeDisplayMode}
-            sunriseTime={displaySunrise}
-            sunsetTime={displaySunset}
-            nextSunriseTime={displayNextSunrise}
+            sunriseTime={sunriseTime}
+            sunsetTime={sunsetTime}
+            nextSunriseTime={nextSunriseTime}
             onNavigateToTab={(tab) => handleSelectTab(tab)}
           />
         )}
@@ -707,9 +717,9 @@ export default function App() {
         locationName={locationName}
         locationTimezoneOffset={locationTimezoneOffset}
         timeDisplayMode={timeDisplayMode}
-        sunriseTime={displaySunrise}
-        sunsetTime={displaySunset}
-        nextSunriseTime={displayNextSunrise}
+        sunriseTime={sunriseTime}
+        sunsetTime={sunsetTime}
+        nextSunriseTime={nextSunriseTime}
       />
 
       {/* Quick Bird Selection Modal */}

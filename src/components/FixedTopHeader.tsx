@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { BirdId, PakshaType, DayOfWeek, DayCalculationMeta } from '../types';
 import { BIRD_EMOJIS } from './BirdSelectModal';
 import { PANCHA_PAKSHI_DAYS } from '../data/panchaPakshiRegistry';
@@ -60,9 +60,34 @@ export const FixedTopHeader: React.FC<FixedTopHeaderProps> = ({
     currentDayMeta?.nightDyingBird;
 
   const isDayRunning = runningJamaNumber >= 1 && runningJamaNumber <= 5;
+  const headerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+
+    const updateHeightVar = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) {
+        document.documentElement.style.setProperty('--fixed-header-height', `${h}px`);
+      }
+    };
+
+    updateHeightVar();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateHeightVar);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+
+    window.addEventListener('resize', updateHeightVar);
+    return () => window.removeEventListener('resize', updateHeightVar);
+  }, []);
 
   return (
     <header
+      ref={headerRef}
       id="fixed-top-header"
       className="fixed top-0 left-0 right-0 z-40 w-full bg-[#FAF6EF]/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-[#D9CFBD] dark:border-slate-800 shadow-xs transition-colors duration-150 pt-[calc(4px+env(safe-area-inset-top,0px))] pb-1 sm:pb-1.5"
     >

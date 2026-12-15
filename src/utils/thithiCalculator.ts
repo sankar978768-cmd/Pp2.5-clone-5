@@ -266,112 +266,260 @@ export interface ThithiDayTimeline {
 }
 
 const toRad = (deg: number) => (deg * Math.PI) / 180;
-const toDeg = (rad: number) => (rad * 180) / Math.PI;
+const norm360 = (deg: number) => ((deg % 360) + 360) % 360;
 
 /**
- * High-precision Topocentric astronomical calculation of elongation (Moon - Sun angle)
- * Corrects for observer latitude, longitude, and lunar parallax (Drik Ganitha).
+ * Delta-T (TT - UT1) in seconds (IERS-calibrated for 2015-2030, Espenak & Meeus polynomials otherwise).
+ */
+function getDeltaTSeconds(year: number): number {
+  if (year >= 2015 && year <= 2030) {
+    return 67.6 + (year - 2015) * 0.16;
+  }
+  if (year >= 2005 && year < 2050) {
+    const t = year - 2000;
+    return 62.92 + 0.32217 * t + 0.005589 * t * t;
+  }
+  if (year >= 1986 && year < 2005) {
+    const t = year - 2000;
+    return (
+      63.86 +
+      0.3345 * t -
+      0.060374 * t * t +
+      0.0017275 * t * t * t +
+      0.000651814 * t ** 4 +
+      0.00002373599 * t ** 5
+    );
+  }
+  const u = (year - 1820) / 100;
+  return -20 + 32 * u * u;
+}
+
+/**
+ * VSOP87D Earth heliocentric longitude periodic terms (Meeus Appendix III, units 1e-8 rad).
+ * Provides sub-arcsecond Sun geocentric longitude including Venus, Jupiter, Mars, Saturn & Earth-Moon barycenter.
+ */
+const EARTH_L0_TERMS: readonly [number, number, number][] = [
+  [175347046, 0, 0],
+  [3341656, 4.6692568, 6283.07585],
+  [34894, 4.6261, 12566.1517],
+  [3497, 2.7441, 5753.3849],
+  [3418, 2.8289, 3.5231],
+  [3136, 3.6277, 77713.7715],
+  [2676, 4.4181, 7860.4194],
+  [2343, 6.1352, 3930.2097],
+  [1324, 0.7425, 11506.7698],
+  [1273, 2.0371, 529.691],
+  [1199, 1.1096, 1577.3435],
+  [990, 5.233, 5884.927],
+  [902, 2.045, 26.298],
+  [857, 3.508, 398.149],
+  [780, 1.179, 5223.694],
+  [753, 2.533, 5507.553],
+  [505, 4.583, 18849.228],
+  [492, 4.205, 775.523],
+  [357, 2.92, 0.067],
+  [317, 5.849, 11790.629],
+  [284, 1.899, 796.298],
+  [271, 0.315, 10977.079],
+  [243, 0.345, 5486.778],
+  [206, 4.806, 2544.314],
+  [205, 1.869, 5573.143],
+  [202, 2.458, 6069.777],
+  [156, 0.833, 213.299],
+  [132, 3.411, 2942.463],
+  [126, 1.083, 20.775],
+  [115, 0.645, 0.98],
+];
+
+const EARTH_L1_TERMS: readonly [number, number, number][] = [
+  [628331966747, 0, 0],
+  [206059, 2.678235, 6283.07585],
+  [4303, 2.6351, 12566.1517],
+  [425, 1.59, 3.523],
+  [119, 5.796, 26.298],
+  [109, 2.966, 1577.344],
+];
+
+const EARTH_L2_TERMS: readonly [number, number, number][] = [
+  [52919, 0, 0],
+  [8720, 1.0721, 6283.0758],
+  [309, 0.867, 12566.152],
+];
+
+/**
+ * Jean Meeus Chapter 47 Table 47.A (ELP-2000/82 truncated lunar longitude series):
+ * [D, M, M', F, coefficient in 1e-6 degrees]
+ */
+const MOON_LON_TERMS: readonly [number, number, number, number, number][] = [
+  [0, 0, 1, 0, 6288774],
+  [2, 0, -1, 0, 1274027],
+  [2, 0, 0, 0, 658314],
+  [0, 0, 2, 0, 213618],
+  [0, 1, 0, 0, -185116],
+  [0, 0, 0, 2, -114332],
+  [2, 0, -2, 0, 58793],
+  [2, -1, -1, 0, 57066],
+  [2, 0, 1, 0, 53322],
+  [2, -1, 0, 0, 45758],
+  [0, 1, -1, 0, -40923],
+  [1, 0, 0, 0, -34720],
+  [0, 1, 1, 0, -30383],
+  [2, 0, 0, -2, 15327],
+  [0, 0, 1, 2, -12528],
+  [0, 0, 1, -2, 10980],
+  [4, 0, -1, 0, 10675],
+  [0, 0, 3, 0, 10034],
+  [4, 0, -2, 0, 8548],
+  [2, 1, -1, 0, -7888],
+  [2, 1, 0, 0, -6766],
+  [1, 0, -1, 0, -5163],
+  [1, 1, 0, 0, 4987],
+  [2, -1, 1, 0, 4036],
+  [2, 0, 2, 0, 3994],
+  [4, 0, 0, 0, 3861],
+  [2, 0, -3, 0, 3665],
+  [0, 1, -2, 0, -2689],
+  [2, 0, -1, 2, -2602],
+  [2, -1, -2, 0, 2390],
+  [1, 0, 1, 0, -2348],
+  [2, -2, 0, 0, 2236],
+  [0, 1, 2, 0, -2120],
+  [0, 2, 0, 0, -2069],
+  [2, -2, -1, 0, 2048],
+  [2, 0, 1, -2, -1773],
+  [2, 0, 0, 2, -1595],
+  [4, -1, -1, 0, 1215],
+  [0, 0, 2, 2, -1110],
+  [3, 0, -1, 0, -892],
+  [2, 1, 1, 0, -810],
+  [4, -1, -2, 0, 759],
+  [0, 2, -1, 0, -713],
+  [2, 2, -1, 0, -700],
+  [2, 1, -2, 0, 691],
+  [2, -1, 0, -2, 596],
+  [4, 0, 1, 0, 549],
+  [0, 0, 4, 0, 537],
+  [4, -1, 0, 0, 520],
+  [1, 0, -2, 0, -487],
+  [2, 1, 0, -2, -399],
+  [0, 0, 2, -2, -381],
+  [1, 1, 1, 0, 351],
+  [3, 0, -2, 0, -340],
+  [4, 0, -3, 0, 330],
+  [2, -1, 2, 0, 327],
+  [0, 2, 1, 0, -323],
+  [1, 1, -1, 0, 299],
+  [2, 0, 3, 0, 294],
+];
+
+/**
+ * High-precision Drik Ganitha geocentric apparent elongation (Moon - Sun longitude in degrees [0, 360)).
+ * Uses VSOP87D (Sun) + ELP-2000/82 Meeus Ch. 47 (Moon) + Delta-T + light-time aberration.
+ * In authentic Hindu Panchangam (Drik Panchang / Swiss Ephemeris / Lahiri), Tithi is strictly geocentric:
+ * a Tithi begins and ends at the same universal instant worldwide, displayed in each location's timezone.
+ */
+export function calculateGeocentricElongation(utcDate: Date): number {
+  const jdUT = utcDate.getTime() / 86400000 + 2440587.5;
+  const approxYear = utcDate.getUTCFullYear() + (utcDate.getUTCMonth() + 0.5) / 12;
+  const deltaT = getDeltaTSeconds(approxYear);
+  const jde = jdUT + deltaT / 86400;
+  const T = (jde - 2451545.0) / 36525.0;
+  const T2 = T * T;
+  const T3 = T2 * T;
+  const T4 = T3 * T;
+
+  // 1. Apparent geocentric Sun longitude via VSOP87D (mean equinox of date + aberration)
+  const tau = T / 10;
+  let l0 = 0;
+  for (let i = 0; i < EARTH_L0_TERMS.length; i++) {
+    const [A, B, C] = EARTH_L0_TERMS[i];
+    l0 += A * Math.cos(B + C * tau);
+  }
+  let l1 = 0;
+  for (let i = 0; i < EARTH_L1_TERMS.length; i++) {
+    const [A, B, C] = EARTH_L1_TERMS[i];
+    l1 += A * Math.cos(B + C * tau);
+  }
+  let l2 = 0;
+  for (let i = 0; i < EARTH_L2_TERMS.length; i++) {
+    const [A, B, C] = EARTH_L2_TERMS[i];
+    l2 += A * Math.cos(B + C * tau);
+  }
+  const earthLRad = (l0 + l1 * tau + l2 * tau * tau) / 1e8;
+  // FK5 adjustment (-0.09033") + solar aberration (-20.4898")
+  const sunApparentLong = norm360((earthLRad * 180) / Math.PI + 180 - 20.58013 / 3600);
+
+  // 2. Apparent geocentric Moon longitude via ELP-2000/82 (Meeus Ch. 47)
+  const Lp = norm360(
+    218.3164477 +
+      481267.88123421 * T -
+      0.0015786 * T2 +
+      T3 / 538841 -
+      T4 / 65194000
+  );
+  const D = norm360(
+    297.8501921 +
+      445267.1114034 * T -
+      0.0018819 * T2 +
+      T3 / 545868 -
+      T4 / 113065000
+  );
+  const M = norm360(
+    357.5291092 +
+      35999.0502909 * T -
+      0.0001536 * T2 +
+      T3 / 24490000
+  );
+  const Mp = norm360(
+    134.9633964 +
+      477198.8675055 * T +
+      0.0087414 * T2 +
+      T3 / 69699 -
+      T4 / 14712000
+  );
+  const F = norm360(
+    93.272095 +
+      483202.0175233 * T -
+      0.0036539 * T2 -
+      T3 / 3526000 +
+      T4 / 863310000
+  );
+
+  const A1 = norm360(119.75 + 131.849 * T);
+  const A2 = norm360(53.09 + 479264.29 * T);
+  const E = 1 - 0.002516 * T - 0.0000074 * T2;
+  const E2 = E * E;
+
+  let sumL = 0;
+  for (let i = 0; i < MOON_LON_TERMS.length; i++) {
+    const [cD, cM, cMp, cF, coeff] = MOON_LON_TERMS[i];
+    let term = coeff * Math.sin(toRad(cD * D + cM * M + cMp * Mp + cF * F));
+    const absM = Math.abs(cM);
+    if (absM === 1) term *= E;
+    else if (absM === 2) term *= E2;
+    sumL += term;
+  }
+  // Additive Venus, Jupiter & Earth-flattening terms
+  sumL +=
+    3958 * Math.sin(toRad(A1)) +
+    1962 * Math.sin(toRad(Lp - F)) +
+    318 * Math.sin(toRad(A2));
+
+  // Lunar light-time (-0.70"); nutation cancels identically in (Moon - Sun)
+  const moonApparentLong = norm360(Lp + sumL / 1000000 - 0.7 / 3600);
+
+  return norm360(moonApparentLong - sunApparentLong);
+}
+
+/**
+ * Backwards-compatible alias that delegates to authentic geocentric Drik Ganitha elongation.
  */
 export function calculateTopocentricElongation(
   utcDate: Date,
-  lat: number = 13.0827,
-  lng: number = 80.2707
+  _lat: number = 13.0827,
+  _lng: number = 80.2707
 ): number {
-  const jd = utcDate.getTime() / 86400000 + 2440587.5;
-  const d = jd - 2451545.0; // days since J2000.0
-
-  // 1. Sun geocentric position (parallax is negligible, < 8.8 arcseconds)
-  const L_sun = (280.4665 + 0.98564736 * d) % 360;
-  const M_sun = (357.5291 + 0.98560028 * d) % 360;
-  const C_sun =
-    1.9148 * Math.sin(toRad(M_sun)) + 0.02 * Math.sin(toRad(2 * M_sun));
-  const sunTrueLong = (L_sun + C_sun + 360) % 360;
-
-  // Obliquity of ecliptic
-  const eps = 23.439291 - 0.000130042 * (d / 365.25);
-  const epsRad = toRad(eps);
-
-  // 2. Moon geocentric position
-  const L_moon = (218.3165 + 13.17639648 * d) % 360;
-  const M_moon = (134.9634 + 13.06499295 * d) % 360;
-  const D_moon = (297.8502 + 12.19074912 * d) % 360; // mean elongation
-  const F_moon = (93.2721 + 13.22935026 * d) % 360;  // argument of latitude
-
-  // Moon true longitude with leading lunar perturbations
-  const moonLongCorr =
-    6.2886 * Math.sin(toRad(M_moon)) +
-    1.274 * Math.sin(toRad(2 * D_moon - M_moon)) +
-    0.6583 * Math.sin(toRad(2 * D_moon)) +
-    0.2136 * Math.sin(toRad(2 * M_moon)) -
-    0.1851 * Math.sin(toRad(M_sun)) -
-    0.1143 * Math.sin(toRad(2 * (L_moon - sunTrueLong)));
-
-  const moonGeoLong = (L_moon + moonLongCorr + 360) % 360;
-
-  // Moon geocentric latitude
-  const moonGeoLat =
-    5.128 * Math.sin(toRad(F_moon)) +
-    0.2806 * Math.sin(toRad(M_moon + F_moon)) +
-    0.2777 * Math.sin(toRad(M_moon - F_moon)) +
-    0.1732 * Math.sin(toRad(2 * D_moon - F_moon));
-
-  // Moon distance in Earth radii (mean ~60.27)
-  const distEarthRadii =
-    60.27 -
-    3.29 * Math.cos(toRad(M_moon)) -
-    0.64 * Math.cos(toRad(2 * D_moon - M_moon)) -
-    0.44 * Math.cos(toRad(2 * D_moon));
-
-  const pi0 = Math.asin(1 / distEarthRadii); // horizontal parallax in radians (~57 arcmin)
-
-  // 3. Convert Moon geocentric ecliptic (long, lat) to equatorial (RA, Dec)
-  const lRad = toRad(moonGeoLong);
-  const bRad = toRad(moonGeoLat);
-
-  const sinDec = Math.sin(bRad) * Math.cos(epsRad) + Math.cos(bRad) * Math.sin(epsRad) * Math.sin(lRad);
-  const decRad = Math.asin(sinDec);
-  const cosDec = Math.cos(decRad);
-
-  const yRA = Math.cos(bRad) * Math.cos(epsRad) * Math.sin(lRad) - Math.sin(bRad) * Math.sin(epsRad);
-  const xRA = Math.cos(bRad) * Math.cos(lRad);
-  const raRad = Math.atan2(yRA, xRA);
-  const raDeg = (toDeg(raRad) + 360) % 360;
-
-  // 4. Local Sidereal Time (LST) at observer longitude
-  const gmst = (280.46061837 + 360.98564736629 * d) % 360;
-  const lstDeg = (gmst + lng + 360) % 360;
-  const haRad = toRad(lstDeg - raDeg);
-
-  // Observer geocentric latitude & distance factor
-  const phiRad = toRad(lat);
-  const rhoSinPhi = 0.996647 * Math.sin(phiRad);
-  const rhoCosPhi = Math.cos(phiRad);
-
-  // 5. Apply Topocentric Parallax Corrections in Equatorial Coordinates
-  const deltaRA = Math.atan2(
-    -rhoCosPhi * Math.sin(pi0) * Math.sin(haRad),
-    cosDec - rhoCosPhi * Math.sin(pi0) * Math.cos(haRad)
-  );
-  const topoRA = raRad + deltaRA;
-
-  const topoDec = Math.atan2(
-    (Math.sin(decRad) - rhoSinPhi * Math.sin(pi0)) * Math.cos(deltaRA),
-    cosDec - rhoCosPhi * Math.sin(pi0) * Math.cos(haRad)
-  );
-
-  // 6. Convert Topocentric Equatorial back to Topocentric Ecliptic Longitude
-  const sinTopoB = Math.sin(topoDec) * Math.cos(epsRad) - Math.cos(topoDec) * Math.sin(epsRad) * Math.sin(topoRA);
-  const cosTopoB = Math.cos(Math.asin(sinTopoB));
-
-  const yTopoLong = Math.cos(topoDec) * Math.cos(epsRad) * Math.sin(topoRA) + Math.sin(topoDec) * Math.sin(epsRad);
-  const xTopoLong = Math.cos(topoDec) * Math.cos(topoRA);
-  const topoLongRad = Math.atan2(yTopoLong, xTopoLong);
-  const moonTopoLong = (toDeg(topoLongRad) + 360) % 360;
-
-  // 7. Topocentric Elongation
-  let elongation = (moonTopoLong - sunTrueLong + 360) % 360;
-  if (elongation < 0) elongation += 360;
-  return elongation;
+  return calculateGeocentricElongation(utcDate);
 }
 
 /**
@@ -385,22 +533,19 @@ function signedAngleDiff(angle: number, target: number): number {
 }
 
 /**
- * Finds exact topocentric transition timestamp using bisection root-finding
+ * Finds exact geocentric Tithi transition timestamp using bisection root-finding (sub-second precision)
  */
 function findExactTransition(
   targetAngle: number,
   startTime: Date,
-  endTime: Date,
-  lat: number,
-  lng: number
+  endTime: Date
 ): Date {
   let low = startTime.getTime();
   let high = endTime.getTime();
 
-  for (let iter = 0; iter < 24; iter++) {
+  for (let iter = 0; iter < 32; iter++) {
     const mid = (low + high) / 2;
-    const midDate = new Date(mid);
-    const elong = calculateTopocentricElongation(midDate, lat, lng);
+    const elong = calculateGeocentricElongation(new Date(mid));
     const diff = signedAngleDiff(elong, targetAngle);
 
     if (diff <= 0) {
@@ -509,48 +654,56 @@ export function getThithiDayTimeline(
 ): ThithiDayTimeline {
   const lat = options?.lat ?? 13.0827; // Default Chennai
   const lng = options?.lng ?? 80.2707;
-  const offsetMinutes = options?.timezoneOffsetMinutes ?? 330; // Default IST (+5:30)
+  const offsetMinutes = options?.timezoneOffsetMinutes ?? 330; // Location's local timezone offset
   const cityName = options?.cityName || 'Chennai';
   const cityNameTa = options?.cityNameTa;
   const timeDisplayMode = options?.timeDisplayMode || 'local';
-  const isOtherThanIst = offsetMinutes !== 330;
+  const isIstMode = timeDisplayMode === 'ist';
+  const displayOffsetMinutes = isIstMode ? 330 : offsetMinutes;
+  const isOtherThanIst = Math.abs(offsetMinutes - 330) > 1;
 
-  // Format Timezone Label: e.g. "GMT+05:30", "GMT+08:00", "GMT-05:00"
-  const tzSign = offsetMinutes >= 0 ? '+' : '-';
-  const absOffset = Math.abs(offsetMinutes);
+  // Format Active Display Timezone Label (IST when toggle ON, Local GMT±HH:MM when OFF)
+  const tzSign = displayOffsetMinutes >= 0 ? '+' : '-';
+  const absOffset = Math.abs(displayOffsetMinutes);
   const tzH = String(Math.floor(absOffset / 60)).padStart(2, '0');
   const tzM = String(absOffset % 60).padStart(2, '0');
-  const tzLabel = `GMT${tzSign}${tzH}:${tzM}`;
+  const tzLabel = isIstMode ? 'IST (+05:30)' : `GMT${tzSign}${tzH}:${tzM}`;
 
-  // Find Gregorian Year, Month, Day of the selected date in the observer's local timezone
-  // Shift inputDate by offsetMinutes to obtain local calendar day
-  const locInputMs = inputDate.getTime() + offsetMinutes * 60000;
-  const locInputDate = new Date(locInputMs);
-  const year = locInputDate.getUTCFullYear();
-  const month = locInputDate.getUTCMonth();
-  const dateNum = locInputDate.getUTCDate();
+  // Use the selected calendar date's Gregorian Y/M/D directly so calendar selections never drift across midnight
+  const year = inputDate.getFullYear();
+  const month = inputDate.getMonth();
+  const dateNum = inputDate.getDate();
 
-  // Local midnight (00:00:00) in UTC milliseconds
-  const dayStartMs = Date.UTC(year, month, dateNum, 0, 0, 0, 0) - offsetMinutes * 60000;
-  const dayEndMs = Date.UTC(year, month, dateNum, 23, 59, 59, 999) - offsetMinutes * 60000;
-  const noonMs = Date.UTC(year, month, dateNum, 12, 0, 0, 0) - offsetMinutes * 60000;
   const totalDayMs = 24 * 60 * 60 * 1000;
 
+  // 24-hour day bounds in the ACTIVE display timezone (IST when IST toggle ON, Local Time when OFF)
+  const dayStartMs = Date.UTC(year, month, dateNum, 0, 0, 0, 0) - displayOffsetMinutes * 60000;
+  const dayEndMs = Date.UTC(year, month, dateNum, 23, 59, 59, 999) - displayOffsetMinutes * 60000;
+  const noonMs = Date.UTC(year, month, dateNum, 12, 0, 0, 0) - displayOffsetMinutes * 60000;
   const noonTime = new Date(noonMs);
 
-  // Compute local Sunrise & Sunset times for this location on this day
-  const solarTimes = calculateSolarTimes(lat, lng, noonTime, offsetMinutes);
+  // Compute physical UTC Sunrise & Sunset for this observer's location on this local calendar date
+  const localDayStartMs = Date.UTC(year, month, dateNum, 0, 0, 0, 0) - offsetMinutes * 60000;
+  const localNoonTime = new Date(Date.UTC(year, month, dateNum, 12, 0, 0, 0) - offsetMinutes * 60000);
+  const solarTimes = calculateSolarTimes(lat, lng, localNoonTime, offsetMinutes);
   const sunriseStr = options?.sunriseTime || solarTimes.sunrise || '06:00';
   const sunsetStr = options?.sunsetTime || solarTimes.sunset || '18:00';
 
   const [srH, srM] = sunriseStr.split(':').map(Number);
   const [ssH, ssM] = sunsetStr.split(':').map(Number);
-  const sunriseDayMs = ((srH || 6) * 60 + (srM || 0)) * 60 * 1000;
-  const sunsetDayMs = ((ssH || 18) * 60 + (ssM || 0)) * 60 * 1000;
+  const sunriseLocalDayMs = ((isNaN(srH) ? 6 : srH) * 60 + (isNaN(srM) ? 0 : srM)) * 60 * 1000;
+  const sunsetLocalDayMs = ((isNaN(ssH) ? 18 : ssH) * 60 + (isNaN(ssM) ? 0 : ssM)) * 60 * 1000;
 
-  const sunriseUtcMs = dayStartMs + sunriseDayMs;
-  const sunrisePercentOnBar = Math.round((sunriseDayMs / totalDayMs) * 100);
-  const sunsetPercentOnBar = Math.round((sunsetDayMs / totalDayMs) * 100);
+  const sunriseUtcMs = localDayStartMs + sunriseLocalDayMs;
+  const sunsetUtcMs = localDayStartMs + sunsetLocalDayMs;
+
+  // Position sunrise & sunset markers on the 00:00–24:00 bar in the active display timezone
+  const srDisplayDate = new Date(sunriseUtcMs + displayOffsetMinutes * 60000);
+  const ssDisplayDate = new Date(sunsetUtcMs + displayOffsetMinutes * 60000);
+  const srDisplayMinutes = srDisplayDate.getUTCHours() * 60 + srDisplayDate.getUTCMinutes();
+  const ssDisplayMinutes = ssDisplayDate.getUTCHours() * 60 + ssDisplayDate.getUTCMinutes();
+  const sunrisePercentOnBar = Math.round((srDisplayMinutes / 1440) * 100);
+  const sunsetPercentOnBar = Math.round((ssDisplayMinutes / 1440) * 100);
 
   // Search window from 36 hours before dayStart to 36 hours after dayEnd
   const searchStart = new Date(dayStartMs - 36 * 60 * 60 * 1000);
@@ -561,41 +714,54 @@ export function getThithiDayTimeline(
   const transitions: { time: Date; fromIndex: number; toIndex: number }[] = [];
 
   let prevTime = searchStart;
-  let prevElong = calculateTopocentricElongation(prevTime, lat, lng);
-  let prevIndex = Math.floor(prevElong / 12) % 30;
+  let prevIndex = Math.floor(calculateGeocentricElongation(prevTime) / 12) % 30;
 
   for (let t = searchStart.getTime() + stepMs; t <= searchEnd.getTime(); t += stepMs) {
     const curTime = new Date(t);
-    const curElong = calculateTopocentricElongation(curTime, lat, lng);
-    const curIndex = Math.floor(curElong / 12) % 30;
+    const curIndex = Math.floor(calculateGeocentricElongation(curTime) / 12) % 30;
 
     if (curIndex !== prevIndex) {
       const targetAngle = (curIndex * 12) % 360;
-      const exactTime = findExactTransition(targetAngle, prevTime, curTime, lat, lng);
+      const exactTime = findExactTransition(targetAngle, prevTime, curTime);
       transitions.push({
         time: exactTime,
         fromIndex: prevIndex,
         toIndex: curIndex,
       });
       prevIndex = curIndex;
-      prevTime = exactTime;
-      prevElong = curElong;
+      prevTime = curTime;
     } else {
       prevTime = curTime;
-      prevElong = curElong;
     }
   }
 
-  // Anchor around local noon (12:00 PM) of the location
-  const noonElong = calculateTopocentricElongation(noonTime, lat, lng);
-  const noonIndex = Math.floor(noonElong / 12) % 30;
+  // Live current moment check in active display timezone
+  const now = new Date();
+  const nowMs = now.getTime();
+  const displayNowMs = nowMs + displayOffsetMinutes * 60000;
+  const displayNowDate = new Date(displayNowMs);
 
-  // Find start and end transition for noonIndex
+  const isDisplayToday =
+    year === displayNowDate.getUTCFullYear() &&
+    month === displayNowDate.getUTCMonth() &&
+    dateNum === displayNowDate.getUTCDate();
+  const isBrowserToday =
+    year === now.getFullYear() &&
+    month === now.getMonth() &&
+    dateNum === now.getDate();
+  const isToday = isDisplayToday || isBrowserToday;
+
+  // Anchor active Thithi around live `now` if viewing today (and now falls in day window), else 12:00 PM
+  const anchorTime = nowMs >= dayStartMs && nowMs <= dayEndMs ? now : noonTime;
+  const anchorElong = calculateGeocentricElongation(anchorTime);
+  const anchorIndex = Math.floor(anchorElong / 12) % 30;
+
+  // Find start and end transition for anchorIndex
   let activeStart = new Date(dayStartMs - 12 * 60 * 60 * 1000);
   for (let i = 0; i < transitions.length; i++) {
     if (
-      transitions[i].toIndex === noonIndex &&
-      transitions[i].time.getTime() <= noonTime.getTime()
+      transitions[i].toIndex === anchorIndex &&
+      transitions[i].time.getTime() <= anchorTime.getTime()
     ) {
       activeStart = transitions[i].time;
     }
@@ -604,18 +770,23 @@ export function getThithiDayTimeline(
   let activeEnd = new Date(dayEndMs + 12 * 60 * 60 * 1000);
   for (let i = 0; i < transitions.length; i++) {
     if (
-      transitions[i].fromIndex === noonIndex &&
-      transitions[i].time.getTime() > noonTime.getTime()
+      transitions[i].fromIndex === anchorIndex &&
+      transitions[i].time.getTime() > anchorTime.getTime()
     ) {
       activeEnd = transitions[i].time;
       break;
     }
   }
 
-  const currentActiveThithi = createThithiSpan(noonIndex, activeStart, activeEnd, offsetMinutes);
+  const currentActiveThithi = createThithiSpan(
+    anchorIndex,
+    activeStart,
+    activeEnd,
+    displayOffsetMinutes
+  );
 
   // Previous Thithi
-  const prevIndexVal = (noonIndex - 1 + 30) % 30;
+  const prevIndexVal = (anchorIndex - 1 + 30) % 30;
   let prevStart = new Date(activeStart.getTime() - 23.5 * 60 * 60 * 1000);
   for (let i = 0; i < transitions.length; i++) {
     if (
@@ -625,10 +796,15 @@ export function getThithiDayTimeline(
       prevStart = transitions[i].time;
     }
   }
-  const previousThithi = createThithiSpan(prevIndexVal, prevStart, activeStart, offsetMinutes);
+  const previousThithi = createThithiSpan(
+    prevIndexVal,
+    prevStart,
+    activeStart,
+    displayOffsetMinutes
+  );
 
   // Next Thithi
-  const nextIndexVal = (noonIndex + 1) % 30;
+  const nextIndexVal = (anchorIndex + 1) % 30;
   let nextEnd = new Date(activeEnd.getTime() + 23.5 * 60 * 60 * 1000);
   for (let i = 0; i < transitions.length; i++) {
     if (
@@ -639,20 +815,24 @@ export function getThithiDayTimeline(
       break;
     }
   }
-  const nextThithi = createThithiSpan(nextIndexVal, activeEnd, nextEnd, offsetMinutes);
+  const nextThithi = createThithiSpan(
+    nextIndexVal,
+    activeEnd,
+    nextEnd,
+    displayOffsetMinutes
+  );
 
   // Calculate UDAYA TITHI (Tithi prevailing at local Sunrise at this specific location)
   const sunriseDate = new Date(sunriseUtcMs);
-  const sunriseElong = calculateTopocentricElongation(sunriseDate, lat, lng);
+  const sunriseElong = calculateGeocentricElongation(sunriseDate);
   const udayaIndex = Math.floor(sunriseElong / 12) % 30;
 
   let udayaSpan: ThithiSpan;
-  if (udayaIndex === noonIndex) {
+  if (udayaIndex === anchorIndex) {
     udayaSpan = currentActiveThithi;
   } else if (udayaIndex === prevIndexVal) {
     udayaSpan = previousThithi;
   } else {
-    // Determine bounds for udayaIndex
     let uStart = new Date(sunriseUtcMs - 12 * 3600000);
     let uEnd = new Date(sunriseUtcMs + 12 * 3600000);
     for (let i = 0; i < transitions.length; i++) {
@@ -663,10 +843,10 @@ export function getThithiDayTimeline(
         uEnd = transitions[i].time;
       }
     }
-    udayaSpan = createThithiSpan(udayaIndex, uStart, uEnd, offsetMinutes);
+    udayaSpan = createThithiSpan(udayaIndex, uStart, uEnd, displayOffsetMinutes);
   }
 
-  // Transitions within the location's 24 hours (dayStartMs to dayEndMs)
+  // Transitions within the active 24-hour window (dayStartMs to dayEndMs in displayOffsetMinutes)
   const todayTransitions = transitions.filter(
     (tr) => tr.time.getTime() >= dayStartMs && tr.time.getTime() <= dayEndMs
   );
@@ -693,7 +873,7 @@ export function getThithiDayTimeline(
       const trTimeMs = tr.time.getTime();
 
       const segmentTithi =
-        tr.fromIndex === noonIndex
+        tr.fromIndex === anchorIndex
           ? currentActiveThithi
           : tr.fromIndex === prevIndexVal
           ? previousThithi
@@ -701,7 +881,7 @@ export function getThithiDayTimeline(
               tr.fromIndex,
               new Date(trTimeMs - 23.5 * 3600000),
               tr.time,
-              offsetMinutes
+              displayOffsetMinutes
             );
 
       const widthPct = Math.max(1, ((trTimeMs - currentSegmentStart) / totalDayMs) * 100);
@@ -716,10 +896,10 @@ export function getThithiDayTimeline(
         startClockText:
           currentSegmentStart === dayStartMs
             ? '00:00'
-            : formatLocationTime(new Date(currentSegmentStart), offsetMinutes, true),
-        endClockText: formatLocationTime(tr.time, offsetMinutes, true),
+            : formatLocationTime(new Date(currentSegmentStart), displayOffsetMinutes, true),
+        endClockText: formatLocationTime(tr.time, displayOffsetMinutes, true),
         durationHoursText: formatDuration(trTimeMs - currentSegmentStart),
-        isMainForDay: tr.fromIndex === noonIndex,
+        isMainForDay: tr.fromIndex === anchorIndex,
       });
 
       currentSegmentStart = trTimeMs;
@@ -727,7 +907,7 @@ export function getThithiDayTimeline(
 
     const lastTr = todayTransitions[todayTransitions.length - 1];
     const finalSegmentTithi =
-      lastTr.toIndex === noonIndex
+      lastTr.toIndex === anchorIndex
         ? currentActiveThithi
         : lastTr.toIndex === nextIndexVal
         ? nextThithi
@@ -735,7 +915,7 @@ export function getThithiDayTimeline(
             lastTr.toIndex,
             lastTr.time,
             new Date(lastTr.time.getTime() + 23.5 * 3600000),
-            offsetMinutes
+            displayOffsetMinutes
           );
 
     const finalWidthPct = Math.max(1, ((dayEndMs - currentSegmentStart) / totalDayMs) * 100);
@@ -747,22 +927,12 @@ export function getThithiDayTimeline(
       segmentEndMs: dayEndMs,
       startPercent: Math.round(finalStartPct * 10) / 10,
       widthPercent: Math.round(finalWidthPct * 10) / 10,
-      startClockText: formatLocationTime(new Date(currentSegmentStart), offsetMinutes, true),
+      startClockText: formatLocationTime(new Date(currentSegmentStart), displayOffsetMinutes, true),
       endClockText: '24:00',
       durationHoursText: formatDuration(dayEndMs - currentSegmentStart),
-      isMainForDay: lastTr.toIndex === noonIndex,
+      isMainForDay: lastTr.toIndex === anchorIndex,
     });
   }
-
-  // Live progress details in this location's time
-  const now = new Date();
-  const locNowMs = now.getTime() + offsetMinutes * 60000;
-  const locNowDate = new Date(locNowMs);
-
-  const isToday =
-    year === locNowDate.getUTCFullYear() &&
-    month === locNowDate.getUTCMonth() &&
-    dateNum === locNowDate.getUTCDate();
 
   let currentElapsedPercent: number | undefined;
   let currentRemainingTimeText: string | undefined;
@@ -771,8 +941,7 @@ export function getThithiDayTimeline(
   let dayProgressPercent: number | undefined;
 
   if (isToday) {
-    liveCurrentTimeFormatted = formatLocationTime(now, offsetMinutes, true);
-    const nowMs = now.getTime();
+    liveCurrentTimeFormatted = formatLocationTime(now, displayOffsetMinutes, true);
     const activeStartMs = currentActiveThithi.startTime.getTime();
     const activeEndMs = currentActiveThithi.endTime.getTime();
     const elapsed = Math.max(0, nowMs - activeStartMs);
@@ -788,10 +957,14 @@ export function getThithiDayTimeline(
       );
     }
 
-    const dayElapsed = Math.max(0, Math.min(totalDayMs, nowMs - dayStartMs));
+    // Current time-of-day percentage in the active display timezone (IST when ON, Local when OFF)
+    const displayNowMinutes =
+      displayNowDate.getUTCHours() * 60 +
+      displayNowDate.getUTCMinutes() +
+      displayNowDate.getUTCSeconds() / 60;
     dayProgressPercent = Math.min(
       100,
-      Math.max(0, Math.round((dayElapsed / totalDayMs) * 100))
+      Math.max(0, Math.round((displayNowMinutes / 1440) * 1000) / 10)
     );
   }
 
@@ -804,7 +977,7 @@ export function getThithiDayTimeline(
   let transitionTextTa: string | undefined;
 
   if (primaryTransition) {
-    transitionFormatted = formatLocationTime(primaryTransition.time, offsetMinutes, true);
+    transitionFormatted = formatLocationTime(primaryTransition.time, displayOffsetMinutes, true);
     transitionFormattedIst = formatLocationTime(primaryTransition.time, 330, true);
 
     const fromTanglish = TITHI_NAMES_TANGLISH[primaryTransition.fromIndex];
@@ -812,19 +985,16 @@ export function getThithiDayTimeline(
     const fromTa = TITHI_NAMES_TA[primaryTransition.fromIndex];
     const toTa = TITHI_NAMES_TA[primaryTransition.toIndex];
 
-    const timeWithIstNote = isOtherThanIst
-      ? `${transitionFormatted} (${transitionFormattedIst} IST)`
-      : transitionFormatted;
+    const timeWithModeSuffix = isIstMode ? `${transitionFormatted} IST` : transitionFormatted;
 
-    transitionTextEn = `${fromTanglish} ends at ${timeWithIstNote}, then ${toTanglish} begins`;
-    transitionTextTa = `${fromTa} (${fromTanglish}) ${timeWithIstNote} வரை; பிறகு ${toTa} (${toTanglish})`;
+    transitionTextEn = `${fromTanglish} ends at ${timeWithModeSuffix}, then ${toTanglish} begins`;
+    transitionTextTa = `${fromTa} (${fromTanglish}) ${timeWithModeSuffix} வரை; பிறகு ${toTa} (${toTanglish})`;
   }
 
   const selectedDateString = `${year}-${String(month + 1).padStart(2, '0')}-${String(dateNum).padStart(2, '0')}`;
 
-  const sunriseClockText = formatLocationTime(new Date(sunriseUtcMs), offsetMinutes, true);
-  const sunsetUtcMs = dayStartMs + sunsetDayMs;
-  const sunsetClockText = formatLocationTime(new Date(sunsetUtcMs), offsetMinutes, true);
+  const sunriseClockText = formatLocationTime(new Date(sunriseUtcMs), displayOffsetMinutes, true);
+  const sunsetClockText = formatLocationTime(new Date(sunsetUtcMs), displayOffsetMinutes, true);
 
   const udayaSunriseFormatted = `${udayaSpan.nameTanglish} (${udayaSpan.nameTa}) at ${sunriseClockText}`;
 
@@ -851,7 +1021,7 @@ export function getThithiDayTimeline(
     cityNameTa,
     lat,
     lng,
-    timezoneOffsetMinutes: offsetMinutes,
+    timezoneOffsetMinutes: displayOffsetMinutes,
     tzLabel,
     isOtherThanIst,
     timeDisplayMode,

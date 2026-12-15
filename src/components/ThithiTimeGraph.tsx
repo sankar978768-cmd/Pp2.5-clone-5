@@ -1,27 +1,20 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   getThithiDayTimeline,
   ThithiDayTimeline,
-  ThithiSpan,
-  DayThithiSegment,
 } from '../utils/thithiCalculator';
 import { useLanguage } from '../context/LanguageContext';
 import {
   Clock,
   Sparkles,
-  ArrowRight,
-  ShieldCheck,
-  ChevronRight,
-  Flame,
-  Moon,
-  Sun,
   Activity,
   Layers,
   MapPin,
   Sunrise,
   Sunset,
-  Globe,
   Compass,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 export interface ThithiTimeGraphProps {
@@ -29,32 +22,41 @@ export interface ThithiTimeGraphProps {
   onSelectDate?: (date: Date) => void;
   className?: string;
   compact?: boolean;
+  /** Compact pinned 24-hour timeline bar mode (used pinned below Ruling & Dying Birds in 10 Jamas tab) */
+  pinnedMode?: boolean;
   // Location props
   locationLat?: number | null;
   locationLng?: number | null;
   locationName?: string;
   locationTimezoneOffset?: number;
   timeDisplayMode?: 'local' | 'ist';
+  tzAbbreviation?: string;
   sunriseTime?: string;
   sunsetTime?: string;
   nextSunriseTime?: string;
+  /** Periodic tick value to keep live NOW marker fresh */
+  liveTick?: number;
 }
 
 export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
   selectedDate,
-  onSelectDate,
   className = '',
-  compact = false,
+  pinnedMode = false,
   locationLat,
   locationLng,
   locationName,
   locationTimezoneOffset,
   timeDisplayMode = 'local',
+  tzAbbreviation,
   sunriseTime,
   sunsetTime,
   nextSunriseTime,
+  liveTick,
 }) => {
   const { language } = useLanguage();
+  const [showPinnedDetails, setShowPinnedDetails] = useState(false);
+
+  const isIstMode = timeDisplayMode === 'ist';
 
   const timeline: ThithiDayTimeline = useMemo(() => {
     return getThithiDayTimeline(selectedDate, {
@@ -77,6 +79,7 @@ export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
     sunriseTime,
     sunsetTime,
     nextSunriseTime,
+    liveTick,
   ]);
 
   const {
@@ -86,7 +89,6 @@ export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
     daySegments,
     hasTransitionToday,
     transitionFormatted,
-    transitionFormattedIst,
     transitionTextEn,
     transitionTextTa,
     isToday,
@@ -99,9 +101,7 @@ export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
     lat,
     lng,
     tzLabel,
-    isOtherThanIst,
     udayaTithi,
-    udayaSunriseFormatted,
     sunrisePercentOnBar,
     sunsetPercentOnBar,
     sunriseClockText,
@@ -111,12 +111,317 @@ export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
   const activePaksha = currentActiveThithi.paksha;
   const isValarpirai = activePaksha === 'valarpirai';
 
+  const activeTzDisplay = isIstMode
+    ? 'IST (+05:30)'
+    : tzAbbreviation
+    ? `${tzAbbreviation} (${tzLabel})`
+    : tzLabel;
+
+  const activeTzShort = isIstMode ? 'IST' : tzAbbreviation || 'Local';
+
+  const timelineHeading = isIstMode
+    ? language === 'ta'
+      ? '24 மணிநேர திதி வரைபடம் (IST)'
+      : '24-Hour Day Timeline (IST)'
+    : language === 'ta'
+    ? `24 மணிநேர திதி வரைபடம் (${cityName} உள்ளூர் நேரம்)`
+    : `24-Hour Day Timeline (${cityName} Local Time)`;
+
+  const endsLabel = transitionFormatted
+    ? `${transitionFormatted}${isIstMode ? ' IST' : ''}`
+    : null;
+
+  // Keep NOW pill inside container bounds on narrow mobile/Android viewports
+  const getNowPillAlignClass = (percent: number) => {
+    if (percent < 14) return 'left-0 translate-x-0';
+    if (percent > 86) return 'right-0 translate-x-0';
+    return 'left-1/2 -translate-x-1/2';
+  };
+
+  // Shared 24-Hour Segmented Bar renderer (used in both pinnedMode and full mode)
+  const render24HourBar = (isCompactBar: boolean) => {
+    const barHeightClass = isCompactBar ? 'h-6 sm:h-7' : 'h-8 sm:h-9';
+    const topPadClass = isCompactBar ? 'pt-3' : 'pt-3.5';
+    const bottomPadClass = isToday && dayProgressPercent !== undefined ? 'pb-4' : 'pb-0.5';
+    const markerTopClass = isCompactBar ? 'top-3' : 'top-3.5';
+    const markerBottomClass = isToday && dayProgressPercent !== undefined ? 'bottom-4' : 'bottom-0.5';
+
+    return (
+      <div className="space-y-0.5">
+        <div className={`relative w-full ${topPadClass} ${bottomPadClass}`}>
+          {/* Inner clipped segments strip */}
+          <div
+            className={`relative w-full ${barHeightClass} rounded-lg sm:rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 flex border border-amber-400/40 dark:border-amber-500/20 shadow-inner`}
+          >
+            {daySegments.map((seg, idx) => {
+              const isValar = seg.tithi.paksha === 'valarpirai';
+              const bgClass =
+                idx === 0
+                  ? isValar
+                    ? 'bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-slate-950'
+                    : 'bg-gradient-to-r from-indigo-700 via-indigo-600 to-indigo-700 text-white'
+                  : isValar
+                  ? 'bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-slate-950'
+                  : 'bg-gradient-to-r from-indigo-800 via-purple-700 to-indigo-900 text-white';
+
+              return (
+                <div
+                  key={`thithi-seg-${idx}`}
+                  style={{ width: `${seg.widthPercent}%` }}
+                  className={`h-full relative flex items-center justify-between px-1.5 sm:px-2 ${
+                    isCompactBar ? 'text-[9px] sm:text-[11px]' : 'text-[10px] sm:text-xs'
+                  } font-black transition-all border-r last:border-r-0 border-white/30 dark:border-slate-900/40 select-none ${bgClass}`}
+                  title={`${seg.tithi.nameTanglish} (${seg.tithi.nameTa}): ${seg.startClockText} - ${seg.endClockText} ${activeTzShort} (${seg.durationHoursText})`}
+                >
+                  <div className="flex items-center gap-1 min-w-0 truncate">
+                    <span className="truncate">{seg.tithi.nameTanglish}</span>
+                    <span className="opacity-75 text-[8px] sm:text-[9px] hidden sm:inline truncate">
+                      ({seg.tithi.nameTa})
+                    </span>
+                  </div>
+
+                  {seg.widthPercent >= 16 && (
+                    <span className="text-[8px] sm:text-[9px] font-mono opacity-90 shrink-0 ml-1">
+                      {seg.durationHoursText}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Sunrise Marker (unclipped) */}
+          {sunrisePercentOnBar > 0 && sunrisePercentOnBar < 100 && (
+            <div
+              style={{ left: `${sunrisePercentOnBar}%` }}
+              className={`absolute ${markerTopClass} ${markerBottomClass} w-0.5 bg-amber-400 z-10 pointer-events-none -translate-x-1/2`}
+              title={`${language === 'ta' ? 'சூரிய உதயம்' : 'Sunrise'}: ${sunriseClockText} (${activeTzShort})`}
+            >
+              <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 text-[9px] leading-none">
+                🌅
+              </span>
+            </div>
+          )}
+
+          {/* Sunset Marker (unclipped) */}
+          {sunsetPercentOnBar > 0 && sunsetPercentOnBar < 100 && (
+            <div
+              style={{ left: `${sunsetPercentOnBar}%` }}
+              className={`absolute ${markerTopClass} ${markerBottomClass} w-0.5 bg-indigo-400 z-10 pointer-events-none -translate-x-1/2`}
+              title={`${language === 'ta' ? 'சூரிய மறைவு' : 'Sunset'}: ${sunsetClockText} (${activeTzShort})`}
+            >
+              <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 text-[9px] leading-none">
+                🌇
+              </span>
+            </div>
+          )}
+
+          {/* Live Current Time Cursor (unclipped & edge-clamped) */}
+          {isToday && dayProgressPercent !== undefined && (
+            <div
+              style={{ left: `${dayProgressPercent}%` }}
+              className={`absolute ${markerTopClass} ${markerBottomClass} w-0.5 sm:w-1 bg-rose-600 z-20 pointer-events-none -translate-x-1/2 shadow-sm`}
+            >
+              <span className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-rose-600 border border-white animate-ping" />
+              <span className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-rose-600 border border-white" />
+              <span
+                className={`absolute -bottom-4 ${getNowPillAlignClass(
+                  dayProgressPercent
+                )} px-1 py-0.2 rounded bg-rose-600 text-white text-[8px] font-black whitespace-nowrap shadow-xs leading-tight`}
+              >
+                NOW {liveCurrentTimeFormatted}
+                {isIstMode ? ' IST' : ''}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Hour Graduation Ticks */}
+        <div className="flex justify-between text-[8px] sm:text-[9px] text-slate-500 dark:text-slate-400 font-mono px-0.5">
+          <span>00:00</span>
+          <span className="hidden sm:inline">04:00</span>
+          <span>08:00</span>
+          <span>12:00</span>
+          <span>16:00</span>
+          <span className="hidden sm:inline">20:00</span>
+          <span>24:00</span>
+        </div>
+      </div>
+    );
+  };
+
+  // ============================================================================
+  // COMPACT PINNED MODE (for 10 Jamas Tab, pinned just below Ruling & Dying Birds)
+  // ============================================================================
+  if (pinnedMode) {
+    return (
+      <div
+        id="pinned-thithi-timeline-card"
+        className={`rounded-xl border border-amber-500/35 dark:border-amber-500/25 bg-[#FAF6EF]/95 dark:bg-slate-900/95 backdrop-blur-md px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs shadow-sm select-none ${className}`}
+      >
+        {/* Compact Header Strip */}
+        <div className="flex items-center justify-between gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+            <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span className="text-[10px] sm:text-[11px] font-black text-slate-800 dark:text-slate-100 truncate">
+              {language === 'ta' ? '24மணி திதி:' : '24h Thithi:'}
+            </span>
+            <span className="text-[10px] sm:text-[11px] font-black text-amber-800 dark:text-amber-400 truncate">
+              {currentActiveThithi.nameTanglish}
+            </span>
+            <span className="text-[9px] sm:text-[10px] font-semibold text-slate-500 dark:text-slate-400 hidden min-[420px]:inline truncate">
+              ({currentActiveThithi.nameTa})
+            </span>
+            <span
+              className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded-md border shrink-0 ${
+                isIstMode
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
+                  : 'bg-sky-500/10 border-sky-500/30 text-sky-800 dark:text-sky-300'
+              }`}
+              title={activeTzDisplay}
+            >
+              {isIstMode
+                ? '🇮🇳 IST'
+                : `📍 ${cityName} ${tzAbbreviation ? `(${tzAbbreviation})` : language === 'ta' ? 'உள்ளூர்' : 'Local'}`}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <span
+              className="hidden sm:inline-flex items-center gap-0.5 text-amber-700 dark:text-amber-400 font-mono text-[9px] font-bold"
+              title={`${language === 'ta' ? 'சூரிய உதயம்' : 'Sunrise'} (${activeTzShort})`}
+            >
+              <Sunrise className="w-3 h-3" /> {sunriseClockText}
+            </span>
+            <span
+              className="hidden sm:inline-flex items-center gap-0.5 text-indigo-700 dark:text-indigo-400 font-mono text-[9px] font-bold"
+              title={`${language === 'ta' ? 'சூரிய மறைவு' : 'Sunset'} (${activeTzShort})`}
+            >
+              <Sunset className="w-3 h-3" /> {sunsetClockText}
+            </span>
+            {endsLabel && (
+              <span className="text-[9px] sm:text-[10px] font-black text-rose-700 dark:text-rose-400 whitespace-nowrap">
+                {language === 'ta' ? `முடிவு: ${endsLabel}` : `Ends: ${endsLabel}`}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowPinnedDetails((v) => !v)}
+              className="w-6 h-6 rounded-lg bg-[#EFE7DA] dark:bg-slate-800 border border-[#D9CFBD] dark:border-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center hover:text-amber-700 dark:hover:text-amber-400 transition-colors cursor-pointer touch-manipulation"
+              title={
+                showPinnedDetails
+                  ? language === 'ta'
+                    ? 'விவரங்களை மறை'
+                    : 'Hide Thithi details'
+                  : language === 'ta'
+                  ? 'திதி விவரங்களைக் காட்டு'
+                  : 'Show Thithi details'
+              }
+              aria-expanded={showPinnedDetails}
+            >
+              {showPinnedDetails ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* 24-Hour Segmented Bar */}
+        {render24HourBar(true)}
+
+        {/* Optional Expandable Compact Breakdown */}
+        {showPinnedDetails && (
+          <div className="mt-2 pt-2 border-t border-amber-500/20 dark:border-slate-800 space-y-2 animate-fadeIn">
+            {/* Sunrise/Sunset & Transition Row (Mobile visible too) */}
+            <div className="flex items-center justify-between gap-2 flex-wrap text-[10px]">
+              <div className="flex items-center gap-2 font-mono">
+                <span className="inline-flex items-center gap-0.5 text-amber-700 dark:text-amber-400 font-bold">
+                  <Sunrise className="w-3 h-3" /> {sunriseClockText}
+                </span>
+                <span className="inline-flex items-center gap-0.5 text-indigo-700 dark:text-indigo-400 font-bold">
+                  <Sunset className="w-3 h-3" /> {sunsetClockText}
+                </span>
+                <span className="text-slate-500 dark:text-slate-400">
+                  {activeTzDisplay}
+                </span>
+              </div>
+              {hasTransitionToday && (
+                <span className="text-amber-900 dark:text-amber-300 font-bold">
+                  {language === 'ta' ? transitionTextTa : transitionTextEn}
+                </span>
+              )}
+            </div>
+
+            {/* Active Thithi Span + Remaining */}
+            <div className="flex items-center justify-between gap-2 flex-wrap text-[10px] bg-amber-50/70 dark:bg-amber-950/20 px-2 py-1.5 rounded-lg border border-amber-300/60 dark:border-amber-900/40">
+              <div className="font-mono text-slate-700 dark:text-slate-200">
+                <strong className="text-amber-900 dark:text-amber-300 font-sans">
+                  {currentActiveThithi.nameTanglish} ({currentActiveThithi.nameTa}):
+                </strong>{' '}
+                {currentActiveThithi.startFormatted} ➔ {currentActiveThithi.endFormatted}
+                {isIstMode ? ' IST' : ''}
+              </div>
+              {isToday && currentElapsedPercent !== undefined && (
+                <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                  {currentElapsedPercent}% ·{' '}
+                  {language === 'ta' ? 'மீதம்:' : 'Left:'} {currentRemainingTimeText}
+                </div>
+              )}
+            </div>
+
+            {/* 3-Step Mini Progression */}
+            <div className="grid grid-cols-3 gap-1.5 text-[9px]">
+              <div className="p-1.5 rounded-lg bg-[#EFE7DA]/70 dark:bg-slate-800/70 border border-[#D9CFBD] dark:border-slate-700">
+                <div className="text-slate-500 dark:text-slate-400 font-bold">
+                  ◀ {language === 'ta' ? 'முந்தைய' : 'Prev'}
+                </div>
+                <div className="font-black text-slate-800 dark:text-slate-200 truncate">
+                  {previousThithi.nameTanglish}
+                </div>
+                <div className="font-mono text-[8px] text-slate-500 dark:text-slate-400 truncate">
+                  {previousThithi.endFormatted}
+                </div>
+              </div>
+              <div className="p-1.5 rounded-lg bg-amber-500/15 dark:bg-amber-500/20 border border-amber-500/60">
+                <div className="text-amber-800 dark:text-amber-300 font-black">
+                  ★ {language === 'ta' ? 'நடப்பு' : 'Current'}
+                </div>
+                <div className="font-black text-amber-950 dark:text-white truncate">
+                  {currentActiveThithi.nameTanglish}
+                </div>
+                <div className="font-mono text-[8px] text-amber-800 dark:text-amber-200 truncate">
+                  {currentActiveThithi.endFormatted}
+                </div>
+              </div>
+              <div className="p-1.5 rounded-lg bg-[#EFE7DA]/70 dark:bg-slate-800/70 border border-[#D9CFBD] dark:border-slate-700">
+                <div className="text-slate-500 dark:text-slate-400 font-bold">
+                  {language === 'ta' ? 'அடுத்தது' : 'Next'} ▶
+                </div>
+                <div className="font-black text-slate-800 dark:text-slate-200 truncate">
+                  {nextThithi.nameTanglish}
+                </div>
+                <div className="font-mono text-[8px] text-slate-500 dark:text-slate-400 truncate">
+                  {nextThithi.startFormatted}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // FULL THITHI TIME GRAPH MODE (Calendar Screen & Modal)
+  // ============================================================================
   return (
     <div
       id="thithi-time-graph-container"
       className={`rounded-2xl border border-amber-500/30 dark:border-amber-500/20 bg-gradient-to-br from-[#FBF8F1] via-[#F5EFE4] to-[#EFE7DA] dark:from-slate-900 dark:via-slate-900/95 dark:to-slate-950 p-3 sm:p-4 text-xs shadow-xs space-y-3 select-none ${className}`}
     >
-      {/* 1. Header with Tanglish & Tamil Thithi Badge + Location Indicator */}
+      {/* 1. Header with Tanglish & Tamil Thithi Badge + Location / IST Indicator */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-500/20 dark:border-slate-800 pb-2.5">
         <div className="flex items-center gap-2 flex-wrap">
           <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-gradient-to-br from-amber-500 to-amber-600 text-slate-950 flex items-center justify-center font-black shadow-xs shrink-0">
@@ -160,20 +465,26 @@ export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
           </div>
         </div>
 
-        {/* Location Badge & Timezone */}
+        {/* Location Badge & Active Timezone (IST vs Local) */}
         <div className="flex items-center gap-1.5 flex-wrap self-start sm:self-center">
-          <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300/80 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-[10px] font-bold">
+          <div
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[10px] font-bold ${
+              isIstMode
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-900 dark:text-emerald-300'
+                : 'bg-slate-100 dark:bg-slate-800 border-slate-300/80 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+            }`}
+          >
             <MapPin className="w-3 h-3 text-rose-500 shrink-0" />
             <span className="truncate max-w-[120px] font-black">{cityName}</span>
-            <span className="text-slate-400 dark:text-slate-500 font-mono text-[9px]">
-              ({lat.toFixed(1)}°, {lng.toFixed(1)}° · {tzLabel})
+            <span className="text-slate-500 dark:text-slate-400 font-mono text-[9px]">
+              ({lat.toFixed(1)}°, {lng.toFixed(1)}° · {isIstMode ? '🇮🇳 IST (+05:30)' : activeTzDisplay})
             </span>
           </div>
 
           {hasTransitionToday && (
             <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-950 dark:text-amber-200 text-[10px] font-bold">
               <Clock className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span className="truncate max-w-[200px]">
+              <span className="truncate max-w-[220px]">
                 {language === 'ta' ? transitionTextTa : transitionTextEn}
               </span>
             </div>
@@ -181,7 +492,7 @@ export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
         </div>
       </div>
 
-      {/* 2. UDAYA TITHI LOCATION BANNER (சூரியோதய திதி - Traditional Location-Based Anchor) */}
+      {/* 2. UDAYA TITHI LOCATION BANNER */}
       <div className="p-2 sm:p-2.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-amber-50/70 dark:via-slate-900 to-amber-500/10 border border-amber-500/40 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs">
         <div className="flex items-center gap-2">
           <div className="w-6 h-6 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center shrink-0 shadow-2xs">
@@ -196,7 +507,8 @@ export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
               <span className="text-amber-700 dark:text-amber-400">{udayaTithi.nameTanglish}</span>{' '}
               <span className="text-slate-600 dark:text-slate-300 font-semibold text-xs">({udayaTithi.nameTa})</span>{' '}
               <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono font-normal">
-                ({language === 'ta' ? 'சூரிய உதயம்' : 'Sunrise'}: {sunriseClockText} · {language === 'ta' ? 'மறைவு' : 'Sunset'}: {sunsetClockText})
+                ({language === 'ta' ? 'சூரிய உதயம்' : 'Sunrise'}: {sunriseClockText} · {language === 'ta' ? 'மறைவு' : 'Sunset'}: {sunsetClockText}{' '}
+                {activeTzShort})
               </span>
             </div>
           </div>
@@ -204,20 +516,16 @@ export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
 
         <div className="flex items-center gap-1 self-start sm:self-center text-[10px] font-bold text-amber-800 dark:text-amber-300 bg-amber-500/20 px-2 py-0.5 rounded-lg border border-amber-500/30 shrink-0">
           <Compass className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-          <span>{language === 'ta' ? 'ஸ்தல திதி கணக்கீடு' : 'Topocentric Drik Ganitha'}</span>
+          <span>{language === 'ta' ? 'திருக்கணித பஞ்சாங்கம்' : 'Drik Ganitha (Geocentric)'}</span>
         </div>
       </div>
 
-      {/* 3. Visual 24-Hour Day Timeline Graph Bar (00:00 to 24:00 in Location Time) */}
+      {/* 3. Visual 24-Hour Day Timeline Graph Bar (00:00 to 24:00 in Active Display Time Mode) */}
       <div className="space-y-1.5 bg-[#FAF6EF]/90 dark:bg-slate-950/60 p-2.5 sm:p-3 rounded-xl border border-amber-500/20 dark:border-slate-800">
         <div className="flex items-center justify-between text-[10px] font-extrabold text-slate-600 dark:text-slate-400 flex-wrap gap-1">
           <span className="flex items-center gap-1">
             <Clock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-            <span>
-              {language === 'ta'
-                ? `24 மணிநேர வரைபடம் (${cityName} நேரம்)`
-                : `24-Hour Day Timeline (${cityName} Local Time)`}
-            </span>
+            <span>{timelineHeading}</span>
           </span>
 
           <div className="flex items-center gap-2">
@@ -227,99 +535,15 @@ export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
             <span className="flex items-center gap-1 text-indigo-700 dark:text-indigo-400 font-mono text-[9px]">
               <Sunset className="w-3 h-3" /> {sunsetClockText}
             </span>
-            {transitionFormatted && (
+            {endsLabel && (
               <span className="text-rose-700 dark:text-rose-400 font-black">
-                {language === 'ta' ? `முடிவு: ${transitionFormatted}` : `Ends: ${transitionFormatted}`}
+                {language === 'ta' ? `முடிவு: ${endsLabel}` : `Ends: ${endsLabel}`}
               </span>
             )}
           </div>
         </div>
 
-        {/* Segmented Timeline Bar */}
-        <div className="relative w-full h-8 sm:h-9 rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 flex border border-amber-400/40 dark:border-amber-500/20 shadow-inner">
-          {daySegments.map((seg, idx) => {
-            const isValar = seg.tithi.paksha === 'valarpirai';
-            const bgClass =
-              idx === 0
-                ? isValar
-                  ? 'bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-slate-950'
-                  : 'bg-gradient-to-r from-indigo-700 via-indigo-600 to-indigo-700 text-white'
-                : isValar
-                ? 'bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-slate-950'
-                : 'bg-gradient-to-r from-indigo-800 via-purple-700 to-indigo-900 text-white';
-
-            return (
-              <div
-                key={`thithi-seg-${idx}`}
-                style={{ width: `${seg.widthPercent}%` }}
-                className={`h-full relative flex items-center justify-between px-2 text-[10px] sm:text-xs font-black transition-all border-r last:border-r-0 border-white/30 dark:border-slate-900/40 select-none ${bgClass}`}
-                title={`${seg.tithi.nameTanglish} (${seg.tithi.nameTa}): ${seg.startClockText} - ${seg.endClockText} (${seg.durationHoursText})`}
-              >
-                <div className="flex items-center gap-1 min-w-0 truncate">
-                  <span className="truncate">{seg.tithi.nameTanglish}</span>
-                  <span className="opacity-75 text-[9px] hidden sm:inline">
-                    ({seg.tithi.nameTa})
-                  </span>
-                </div>
-
-                <span className="text-[9px] font-mono opacity-90 shrink-0 ml-1">
-                  {seg.durationHoursText}
-                </span>
-              </div>
-            );
-          })}
-
-          {/* Local Sunrise Marker */}
-          {sunrisePercentOnBar > 0 && sunrisePercentOnBar < 100 && (
-            <div
-              style={{ left: `${sunrisePercentOnBar}%` }}
-              className="absolute top-0 bottom-0 w-0.5 bg-amber-400 z-10 pointer-events-none -translate-x-1/2 flex flex-col items-center justify-end"
-              title={`Local Sunrise at ${sunriseClockText}`}
-            >
-              <span className="absolute -top-3.5 text-[8px] font-bold text-amber-700 dark:text-amber-300">
-                🌅
-              </span>
-            </div>
-          )}
-
-          {/* Local Sunset Marker */}
-          {sunsetPercentOnBar > 0 && sunsetPercentOnBar < 100 && (
-            <div
-              style={{ left: `${sunsetPercentOnBar}%` }}
-              className="absolute top-0 bottom-0 w-0.5 bg-indigo-400 z-10 pointer-events-none -translate-x-1/2 flex flex-col items-center justify-end"
-              title={`Local Sunset at ${sunsetClockText}`}
-            >
-              <span className="absolute -top-3.5 text-[8px] font-bold text-indigo-700 dark:text-indigo-300">
-                🌇
-              </span>
-            </div>
-          )}
-
-          {/* Current Live Time Marker Cursor (if selected date is today in location) */}
-          {isToday && dayProgressPercent !== undefined && (
-            <div
-              style={{ left: `${dayProgressPercent}%` }}
-              className="absolute top-0 bottom-0 w-1 bg-rose-600 z-20 pointer-events-none shadow-md flex flex-col items-center justify-start -translate-x-1/2"
-            >
-              <span className="absolute -top-1 w-2.5 h-2.5 rounded-full bg-rose-600 border border-white animate-ping" />
-              <span className="absolute -top-1 w-2.5 h-2.5 rounded-full bg-rose-600 border border-white" />
-              <span className="absolute -bottom-4 px-1 py-0.2 rounded bg-rose-600 text-white text-[8px] font-black whitespace-nowrap shadow-xs">
-                NOW {liveCurrentTimeFormatted}
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* Hour Graduation Ticks */}
-        <div className="flex justify-between text-[9px] text-slate-500 dark:text-slate-400 font-mono px-0.5 pt-1">
-          <span>00:00</span>
-          <span className="hidden sm:inline">04:00</span>
-          <span>08:00</span>
-          <span>12:00</span>
-          <span>16:00</span>
-          <span className="hidden sm:inline">20:00</span>
-          <span>24:00</span>
-        </div>
+        {render24HourBar(false)}
       </div>
 
       {/* 4. Live Active Thithi Progress Bar (Elapsed vs Remaining) */}
@@ -330,13 +554,9 @@ export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
               {currentActiveThithi.nameTanglish} ({currentActiveThithi.nameTa})
             </span>
             <span className="text-slate-500 dark:text-slate-400 font-mono text-[10px]">
-              {currentActiveThithi.startFormatted} ➔ {currentActiveThithi.endFormatted}
+              {currentActiveThithi.startFormatted} ➔ {currentActiveThithi.endFormatted}{' '}
+              ({activeTzShort})
             </span>
-            {isOtherThanIst && (
-              <span className="text-slate-400 dark:text-slate-500 font-mono text-[9px]">
-                ({currentActiveThithi.startFormattedIst} ➔ {currentActiveThithi.endFormattedIst} IST)
-              </span>
-            )}
           </div>
 
           <div className="flex items-center gap-2 font-mono text-[10px]">
@@ -404,7 +624,7 @@ export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
             <span>{language === 'ta' ? 'திதி வரிசை (முந்தைய ➔ நடப்பு ➔ அடுத்தது)' : 'Thithi to Thithi Progression'}</span>
           </div>
           <span className="text-[9px] font-mono text-slate-400">
-            {cityName} ({tzLabel})
+            {isIstMode ? '🇮🇳 IST (+05:30)' : `${cityName} (${activeTzDisplay})`}
           </span>
         </div>
 
@@ -427,11 +647,6 @@ export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
             <div className="mt-2 text-[9px] font-mono text-slate-500 dark:text-slate-400 border-t border-[#D9CFBD]/60 dark:border-slate-800 pt-1 space-y-0.5">
               <div>{language === 'ta' ? 'தொடக்கம்:' : 'From:'} {previousThithi.startFormatted}</div>
               <div>{language === 'ta' ? 'முடிவு:' : 'To:'} {previousThithi.endFormatted}</div>
-              {isOtherThanIst && (
-                <div className="text-[8px] text-slate-400">
-                  IST: {previousThithi.startShortTime} ➔ {previousThithi.endShortTime}
-                </div>
-              )}
             </div>
           </div>
 
@@ -464,11 +679,6 @@ export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
               <div className="font-bold text-amber-950 dark:text-amber-300">
                 {language === 'ta' ? 'முடிவு:' : 'To:'} {currentActiveThithi.endFormatted}
               </div>
-              {isOtherThanIst && (
-                <div className="text-[8px] text-amber-700/80 dark:text-amber-400/80">
-                  IST: {currentActiveThithi.startFormattedIst} ➔ {currentActiveThithi.endFormattedIst}
-                </div>
-              )}
             </div>
           </div>
 
@@ -490,11 +700,6 @@ export const ThithiTimeGraph: React.FC<ThithiTimeGraphProps> = ({
             <div className="mt-2 text-[9px] font-mono text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-1 space-y-0.5">
               <div>{language === 'ta' ? 'தொடக்கம்:' : 'From:'} {nextThithi.startFormatted}</div>
               <div>{language === 'ta' ? 'முடிவு:' : 'To:'} {nextThithi.endFormatted}</div>
-              {isOtherThanIst && (
-                <div className="text-[8px] text-slate-400">
-                  IST: {nextThithi.startShortTime} ➔ {nextThithi.endShortTime}
-                </div>
-              )}
             </div>
           </div>
         </div>

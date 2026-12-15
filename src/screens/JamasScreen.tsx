@@ -3,6 +3,7 @@ import { BirdId, Jama, PakshaType, DayOfWeek, DayCalculationMeta } from '../type
 import { BIRD_EMOJIS } from '../components/BirdSelectModal';
 import { PANCHA_PAKSHI_DAYS } from '../data/panchaPakshiRegistry';
 import { JamaCard } from '../components/JamaCard';
+import { ThithiTimeGraph } from '../components/ThithiTimeGraph';
 import { useLanguage } from '../context/LanguageContext';
 import { getTamilDateInfo } from '../utils/tamilCalendar';
 import {
@@ -40,6 +41,17 @@ export interface JamasScreenProps {
   dayMeta?: DayCalculationMeta;
   onSelectBird?: (birdId: BirdId) => void;
   onOpenMasterComparison?: () => void;
+  // Location & solar props for pinned 24-hour Thithi timeline
+  locationLat?: number | null;
+  locationLng?: number | null;
+  locationTimezoneOffset?: number;
+  tzAbbreviation?: string;
+  sunriseTime?: string;
+  sunsetTime?: string;
+  nextSunriseTime?: string;
+  displaySunrise?: string;
+  displaySunset?: string;
+  displayNextSunrise?: string;
 }
 
 export const JamasScreen: React.FC<JamasScreenProps> = ({
@@ -60,6 +72,16 @@ export const JamasScreen: React.FC<JamasScreenProps> = ({
   dayMeta,
   onSelectBird,
   onOpenMasterComparison,
+  locationLat,
+  locationLng,
+  locationTimezoneOffset,
+  tzAbbreviation,
+  sunriseTime,
+  sunsetTime,
+  nextSunriseTime,
+  displaySunrise,
+  displaySunset,
+  displayNextSunrise,
 }) => {
   const { language, t, getBirdName, getPakshaName, getDayName } = useLanguage();
   const currentBirdDisplayName = getBirdName(selectedBird);
@@ -313,8 +335,8 @@ export const JamasScreen: React.FC<JamasScreenProps> = ({
                   <div className="font-black text-xs sm:text-sm text-slate-900 dark:text-white leading-tight truncate">
                     {dayRulerBird ? getBirdName(dayRulerBird) : '-'}
                   </div>
-                  <span className="text-[8px] sm:text-[10px] text-slate-500 dark:text-slate-400 truncate block">
-                    {language === 'ta' ? '06:00 - 18:00' : '06:00 - 18:00'}
+                  <span className="text-[8px] sm:text-[10px] text-slate-500 dark:text-slate-400 truncate block font-mono">
+                    {displaySunrise || '06:00'} - {displaySunset || '18:00'}
                   </span>
                 </div>
               </div>
@@ -371,8 +393,8 @@ export const JamasScreen: React.FC<JamasScreenProps> = ({
                   <div className="font-black text-xs sm:text-sm text-slate-900 dark:text-white leading-tight truncate">
                     {nightRulerBird ? getBirdName(nightRulerBird) : '-'}
                   </div>
-                  <span className="text-[8px] sm:text-[10px] text-slate-500 dark:text-slate-400 truncate block">
-                    {language === 'ta' ? '18:00 - 06:00' : '18:00 - 06:00'}
+                  <span className="text-[8px] sm:text-[10px] text-slate-500 dark:text-slate-400 truncate block font-mono">
+                    {displaySunset || '18:00'} - {displayNextSunrise || '06:00'}
                   </span>
                 </div>
               </div>
@@ -441,6 +463,27 @@ export const JamasScreen: React.FC<JamasScreenProps> = ({
           </div>
         </div>
       </section>
+
+      {/* 2B. Pinned 24-Hour Day Timeline of Thithi (Pinned directly below Ruling & Dying Birds) */}
+      <div
+        id="jamas-pinned-thithi-timeline"
+        className="sticky top-[var(--fixed-header-height,69px)] z-30 -mx-1 px-1 py-1 bg-[#EFE9DE]/95 dark:bg-slate-950/95 backdrop-blur-md"
+      >
+        <ThithiTimeGraph
+          selectedDate={activeDate}
+          pinnedMode
+          locationLat={locationLat}
+          locationLng={locationLng}
+          locationName={locationName || 'Chennai'}
+          locationTimezoneOffset={locationTimezoneOffset}
+          timeDisplayMode={timeDisplayMode}
+          tzAbbreviation={tzAbbreviation}
+          sunriseTime={sunriseTime}
+          sunsetTime={sunsetTime}
+          nextSunriseTime={nextSunriseTime}
+          liveTick={activeCurrentMinutes}
+        />
+      </div>
 
       {/* 3. 10 Jamas Cards Grid with tighter space-y-0.5 */}
       <section aria-label="10 Jamas Schedule List" className="space-y-0.5">
